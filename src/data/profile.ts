@@ -1,7 +1,7 @@
 export interface ProfileLink {
   label: string;
   url: string;
-  icon: "linkedin" | "github" | "orcid" | "email";
+  icon: "linkedin" | "github" | "orcid" | "email" | "huggingface";
 }
 
 export const profile = {
@@ -21,6 +21,11 @@ export const links: ProfileLink[] = [
     label: "GitHub",
     url: "https://github.com/khaleddeissa",
     icon: "github",
+  },
+  {
+    label: "Hugging Face",
+    url: "https://huggingface.co/khaledeissa",
+    icon: "huggingface",
   },
   {
     label: "ORCID",

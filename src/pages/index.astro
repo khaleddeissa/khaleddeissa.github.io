@@ -43,9 +43,20 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long
               target={l.icon === 'email' ? undefined : '_blank'}
               rel={l.icon === 'email' ? undefined : 'noopener noreferrer'}
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                <path fill="currentColor" d={iconPaths[l.icon]} />
-              </svg>
+              {l.icon === 'huggingface' ? (
+                <img
+                  class="huggingface-icon"
+                  src="https://huggingface.co/front/assets/huggingface_logo.svg"
+                  width="16"
+                  height="16"
+                  alt=""
+                  aria-hidden="true"
+                />
+              ) : (
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <path fill="currentColor" d={iconPaths[l.icon]} />
+                </svg>
+              )}
               {l.label}
             </a>
           </li>
@@ -404,6 +415,23 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long
   .pill svg {
     color: var(--text-faint);
     flex-shrink: 0;
+  }
+
+  .pill .huggingface-icon {
+    display: block;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    object-fit: contain;
+    filter: grayscale(1) brightness(0.72);
+    opacity: 0.9;
+    transition: filter 0.2s ease, opacity 0.2s ease;
+  }
+
+  .pill:hover .huggingface-icon,
+  .pill:focus-visible .huggingface-icon {
+    filter: grayscale(1) brightness(0.9);
+    opacity: 1;
   }
 
   .pill:hover,
