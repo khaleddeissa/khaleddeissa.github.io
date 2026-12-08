@@ -6,6 +6,12 @@ export interface Project {
 
 export const projects: Project[] = [
   {
+    title: "nano-lm",
+    description:
+      "An inspectable 100M-parameter decoder-only language model with grouped-query attention, KV and prompt caching, chat, reasoning, streaming, and structured tool calls. Trained with pre-training and supervised fine-tuning; includes held-out answer-quality evaluation.",
+    url: "https://github.com/khaleddeissa/nano-lm",
+  },
+  {
     title: "llm-refract",
     description:
       "An open execution layer for AI systems. Records model calls, tools, retrieval, decisions, state changes, checkpoints, and failures in portable .rfr files. Python and TypeScript SDKs connect to a Rust engine for inspection, recorded replay, prefix forks, and execution comparison across the CLI, browser, MCP, and GitHub regression workflows.",

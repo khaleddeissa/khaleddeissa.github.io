@@ -27,8 +27,8 @@ const iconPaths: Record<string, string> = {
 const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long' });
 ---
 
-<Layout title="Khaled Eissa — Software/AI Engineer">
-  <section class="wrap hero">
+<Layout title="Khaled Eissa — Software/AI Engineer — Personal Blog">
+  <section class="wrap hero" id="top">
     <h1>{profile.name}</h1>
     <p class="role">{profile.title}</p>
     <p class="summary">{profile.summary}</p>
@@ -52,6 +52,53 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long
         ))
       }
     </ul>
+
+  </section>
+
+  <section class="wrap section" id="blogs" data-expandable-section>
+    <div class="section-head">
+      <h2 class="section-title">Blogs</h2>
+      <a href="/blogs" class="see-all link-underline">All blogs</a>
+    </div>
+    <ul class="stack" id="blogs-list">
+      {
+        posts.map((post, index) => (
+          <li class="item" data-expandable-extra={index >= initialBlogCount ? '' : undefined} hidden={index >= initialBlogCount}>
+            <a class="item-title link-underline" href={`/blogs/${post.id}`}>
+              <span transition:name={`post-title-${post.id}`}>{post.data.title}</span>
+            </a>
+            <p class="item-meta standalone">{dateFmt.format(post.data.date)}</p>
+            <p class="item-desc">{post.data.excerpt}</p>
+          </li>
+        ))
+      }
+      {
+        posts.length === 0 && (
+          <li class="item">
+            <p class="item-desc">No posts yet — check back soon.</p>
+          </li>
+        )
+      }
+    </ul>
+    {
+      remainingBlogCount > 0 && (
+        <button
+          class="content-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="blogs-list"
+          data-expandable-toggle
+          data-collapsed-label={`View ${remainingBlogCount} more blog post${remainingBlogCount === 1 ? '' : 's'}`}
+          data-expanded-label="Show fewer blog posts"
+        >
+          <span>{`View ${remainingBlogCount} more blog post${remainingBlogCount === 1 ? '' : 's'}`}</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m4 6 4 4 4-4" />
+          </svg>
+        </button>
+      )
+    }
+
   </section>
 
   <section class="wrap section" id="projects" data-expandable-section>
@@ -99,51 +146,7 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long
         </button>
       )
     }
-  </section>
 
-  <section class="wrap section" id="blogs" data-expandable-section>
-    <div class="section-head">
-      <h2 class="section-title">Blogs</h2>
-      <a href="/blogs" class="see-all link-underline">All blogs</a>
-    </div>
-    <ul class="stack" id="blogs-list">
-      {
-        posts.map((post, index) => (
-          <li class="item" data-expandable-extra={index >= initialBlogCount ? '' : undefined} hidden={index >= initialBlogCount}>
-            <a class="item-title link-underline" href={`/blogs/${post.id}`}>
-              <span transition:name={`post-title-${post.id}`}>{post.data.title}</span>
-            </a>
-            <p class="item-meta standalone">{dateFmt.format(post.data.date)}</p>
-            <p class="item-desc">{post.data.excerpt}</p>
-          </li>
-        ))
-      }
-      {
-        posts.length === 0 && (
-          <li class="item">
-            <p class="item-desc">No posts yet — check back soon.</p>
-          </li>
-        )
-      }
-    </ul>
-    {
-      remainingBlogCount > 0 && (
-        <button
-          class="content-toggle"
-          type="button"
-          aria-expanded="false"
-          aria-controls="blogs-list"
-          data-expandable-toggle
-          data-collapsed-label={`View ${remainingBlogCount} more blog post${remainingBlogCount === 1 ? '' : 's'}`}
-          data-expanded-label="Show fewer blog posts"
-        >
-          <span>{`View ${remainingBlogCount} more blog post${remainingBlogCount === 1 ? '' : 's'}`}</span>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="m4 6 4 4 4-4" />
-          </svg>
-        </button>
-      )
-    }
   </section>
 
   <section class="wrap section" id="publications">
@@ -169,6 +172,11 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long
       }
     </ul>
   </section>
+
+  <a id="scroll-cue" class="scroll-cue" href="#blogs" aria-label="Scroll down to Blogs" aria-hidden="true" tabindex="-1">
+    <span>Scroll down to Blogs</span>
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5v21m-8-8 8 8 8-8" /></svg>
+  </a>
 </Layout>
 
 <script>
@@ -197,6 +205,69 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long
   }
 
   document.addEventListener('astro:page-load', setupExpandableToggles);
+
+  let cleanupScrollCue: (() => void) | undefined;
+
+  function setupScrollCue() {
+    cleanupScrollCue?.();
+
+    const cue = document.querySelector<HTMLAnchorElement>('#scroll-cue');
+    const cueText = cue?.querySelector('span');
+    const sections = ['blogs', 'projects', 'publications']
+      .map((id) => document.getElementById(id))
+      .filter((section): section is HTMLElement => section !== null);
+    if (!cue || !cueText || sections.length === 0) return;
+
+    let hideTimer = 0;
+
+    const hide = () => {
+      cue.classList.remove('is-visible');
+      cue.setAttribute('aria-hidden', 'true');
+      cue.tabIndex = -1;
+    };
+
+    const onScroll = () => {
+      const marker = window.scrollY + window.innerHeight * 0.48;
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      const passedSections = sections.filter((section) => section.offsetTop <= marker);
+      const currentSection = passedSections[passedSections.length - 1];
+      const nextSection = sections.find((section) => section.offsetTop > marker);
+
+      window.clearTimeout(hideTimer);
+      if (atBottom) {
+        cue.href = '#top';
+        cueText.textContent = 'Back to top';
+        cue.setAttribute('aria-label', 'Back to top');
+        cue.classList.add('is-up');
+      } else if (!nextSection) {
+        hide();
+        return;
+      } else {
+        cue.href = `#${nextSection.id}`;
+        cue.classList.remove('is-up');
+        const label = currentSection?.id === 'blogs' && nextSection.id === 'projects'
+          ? 'Scroll down to Projects & Publications'
+          : `Scroll down to ${nextSection.querySelector('h2')?.textContent ?? 'next section'}`;
+        cueText.textContent = label;
+        cue.setAttribute('aria-label', label);
+      }
+
+      cue.setAttribute('aria-hidden', 'false');
+      cue.tabIndex = 0;
+      cue.classList.add('is-visible');
+      hideTimer = window.setTimeout(hide, 2600);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    cleanupScrollCue = () => {
+      window.removeEventListener('scroll', onScroll);
+      window.clearTimeout(hideTimer);
+      cleanupScrollCue = undefined;
+    };
+  }
+
+  document.addEventListener('astro:page-load', setupScrollCue);
+  document.addEventListener('astro:before-swap', () => cleanupScrollCue?.());
 </script>
 
 <style>
@@ -221,6 +292,96 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long
     margin-top: 1.1rem;
     max-width: 34rem;
     font-size: 1.02rem;
+  }
+
+  .scroll-cue {
+    position: fixed;
+    z-index: 20;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.9rem);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.08rem;
+    min-width: 3rem;
+    min-height: 3rem;
+    padding: 0.2rem 0.5rem;
+    color: var(--text);
+    text-align: center;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate(-50%, 0.8rem);
+    filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.75));
+    transition: opacity 300ms ease, transform 300ms ease, visibility 0s linear 300ms;
+  }
+
+  .scroll-cue span {
+    max-width: min(19rem, calc(100vw - 2rem));
+    color: var(--text);
+    font-size: 0.78rem;
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: 0.01em;
+    text-wrap: balance;
+    text-shadow: 0 1px 3px var(--bg), 0 2px 12px var(--bg);
+  }
+
+  .scroll-cue svg {
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    animation: cue-bob 1.6s ease-in-out infinite;
+  }
+
+  .scroll-cue.is-up svg {
+    animation-name: cue-bob-up;
+  }
+
+  .scroll-cue.is-visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+    transition: opacity 300ms ease, transform 300ms ease, visibility 0s;
+  }
+
+  .scroll-cue.is-visible:hover,
+  .scroll-cue.is-visible:focus-visible {
+    opacity: 1;
+  }
+
+  .scroll-cue:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 50%;
+  }
+
+  @keyframes cue-bob {
+    0%, 100% { transform: translateY(-2px); }
+    50% { transform: translateY(2px); }
+  }
+
+  @keyframes cue-bob-up {
+    0%, 100% { transform: translateY(2px) rotate(180deg); }
+    50% { transform: translateY(-2px) rotate(180deg); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scroll-cue svg { animation: none; }
+  }
+
+  @media (max-width: 380px) {
+    .scroll-cue span {
+      max-width: calc(100vw - 1.5rem);
+      font-size: 0.72rem;
+    }
   }
 
   .link-row {
