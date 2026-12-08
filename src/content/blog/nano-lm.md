@@ -11,8 +11,14 @@ references:
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/00_overview.md"
   - label: "Tokenizer implementation"
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/01_tokenization.md"
+  - label: "Embeddings and rotary position embeddings"
+    url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/02_embeddings_and_rope.md"
   - label: "Attention, GQA, and QK normalization"
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/03_attention_gqa.md"
+  - label: "SwiGLU, RMSNorm, and residual connections"
+    url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/04_feedforward_swiglu_rmsnorm.md"
+  - label: "Transformer block and model implementation"
+    url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/05_transformer_block_and_model.md"
   - label: "Datasets and preparation"
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/13_datasets.md"
   - label: "How the KV cache and prompt cache work"
@@ -29,8 +35,14 @@ references:
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/10_inference_sampling_streaming.md"
   - label: "Distributed training on two T4 GPUs"
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/12_distributed_training_kaggle_t4.md"
+  - label: "Glossary and possible next steps"
+    url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/14_glossary_and_next_steps.md"
   - label: "Answer-quality evaluation and limitations"
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/docs/15_answer_quality.md"
+  - label: "Dataset preparation notebook"
+    url: "https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-1-dataset.ipynb"
+  - label: "Training notebook"
+    url: "https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-2-training.ipynb"
 ---
 ## What nano-lm is
 
@@ -109,6 +121,8 @@ Training has two stages. **Pre-training** teaches the model to predict the next 
 
 The training text was assembled from three sources: about 60% FineWeb-Edu-dedup, 30% Cosmopedia-v2, and 10% FineMath-4+. The data pipeline tokenizes and packs text into consecutive 2,048-token examples, adding an end-of-document marker. A deterministic batcher lets a training run resume from its step without saving a separate data-loader position.
 
+The dataset building steps are shown in the [dataset preparation notebook](https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-1-dataset.ipynb); the end-to-end pre-training and SFT run is in the [training notebook](https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-2-training.ipynb).
+
 The completed run processed **300 million tokens** in **2,288 steps**. Each optimizer step used 64 sequences across two GPUs:
 
 ```text
@@ -128,6 +142,14 @@ SFT used **221,234 training conversations over three epochs**. Its data combined
 A key implementation detail is **loss masking**. The model sees the full conversation, but only assistant responses and the assistant's end marker contribute to the SFT loss. User questions, system instructions, and tool results are masked. This trains the model to produce answers, not to imitate the user or memorise the prompt. Long samples are dropped instead of cut off mid-answer.
 
 The final pre-training loss was **3.3312**, with a last recorded validation loss of **3.2419** at step 2,250. The final SFT loss was **0.6128**, with validation loss **0.6421** at step 20,500. These losses are not directly comparable: SFT loss is calculated only on assistant tokens. Each validation estimate used up to 20 batches.
+
+![nano-100m pre-training chart showing training and validation loss over 2,288 steps](https://raw.githubusercontent.com/khaleddeissa/nano-lm/main/docs/results/nano_100m_pretraining_loss.png)
+
+_Pre-training loss across the completed 300-million-token run._
+
+![nano-100m supervised fine-tuning chart showing training and validation loss over 20,739 steps](https://raw.githubusercontent.com/khaleddeissa/nano-lm/main/docs/results/nano_100m_sft_loss.png)
+
+_SFT loss across three training epochs. It covers assistant response tokens only, so compare it with its own validation curve rather than the pre-training loss._
 
 ## Reasoning mode and tools
 
