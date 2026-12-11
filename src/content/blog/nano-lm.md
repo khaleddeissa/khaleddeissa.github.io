@@ -3,6 +3,12 @@ title: "nano-lm: A 100-Million-Parameter Language Model You Can Explore"
 date: 2026-12-08
 excerpt: "A simple tour of nano-lm: how it reads and writes text, what attention and caching do, how it was trained, and what its speed and evaluation results really show."
 references:
+  - label: "The original Transformer paper: Attention Is All You Need"
+    url: "https://arxiv.org/abs/1706.03762"
+  - label: "Public GPT architecture diagram (Wikimedia Commons, CC0)"
+    url: "https://commons.wikimedia.org/wiki/File:Full_GPT_architecture.svg"
+  - label: "Public query-key-value attention diagram (Wikimedia Commons, CC BY-SA 4.0)"
+    url: "https://commons.wikimedia.org/wiki/File:Attention-qkv.png"
   - label: "nano-lm source code on GitHub"
     url: "https://github.com/khaleddeissa/nano-lm"
   - label: "nano-lm model card and files on Hugging Face"
@@ -43,6 +49,8 @@ references:
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-1-dataset.ipynb"
   - label: "Training notebook"
     url: "https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-2-training.ipynb"
+  - label: "Interactive GPU inference showcase notebook"
+    url: "https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-3-inference-showcase.ipynb"
 ---
 ## What nano-lm is
 
@@ -51,6 +59,61 @@ references:
 The project implements the model, tokenizer, training loop, inference engine, chat formatting, tools, and evaluation in Python and PyTorch. It is not a wrapper around a downloaded base model. The main model files and tokenizer are on [Hugging Face](https://huggingface.co/khaledeissa/nano-lm), and the implementation and detailed project docs are in the [GitHub repository](https://github.com/khaleddeissa/nano-lm).
 
 The repository also defines smaller and larger configurations. `nano-tiny` is used for tests, `nano-mini` is small enough for CPU experiments, and `nano-1b` / `nano-2b` are architecture studies. The completed training run described here is `nano-100m`; the larger configurations were not trained as part of that run.
+
+## A quick foundation: what is an LLM doing?
+
+An LLM is a neural network trained to continue a sequence. Given the text “The sky is”, it estimates which token is likely to come next. It does not look up a prewritten answer. It calculates scores for possible next tokens, turns those scores into probabilities, chooses a token, appends it to the text, and repeats.
+
+The basic loop is:
+
+```text
+text → token IDs → model calculations → next-token probabilities
+     → choose one token → append it → repeat
+```
+
+During training, the model sees many examples where the next token is known. It adjusts its parameters (the learned numbers inside it) so that the correct next token gets a higher probability. At chat time, the same learned calculations are used to continue a conversation. This explains both the model's strength and its limits: it is good at patterns represented in its training, but a plausible continuation is not automatically a verified fact.
+
+### From IDs to meaning-shaped vectors
+
+Computers work with numbers, so the tokenizer first maps text pieces to integer IDs. An **embedding table** then looks up a vector for each ID. For nano-100m, each token becomes a list of 768 learned numbers. These numbers are not dictionary definitions; training shapes them so that useful relationships can be represented by later calculations.
+
+The model also needs order. Without positions, the token vectors for “dog bites person” and “person bites dog” would contain the same pieces. nano-lm uses **rotary position embeddings (RoPE)** to add position information to attention's queries and keys. The model can therefore use both token content and relative order when deciding what matters.
+
+### What “Transformer” and “decoder-only” mean
+
+A **Transformer** is a stack of repeated calculation blocks. Each block lets tokens exchange information using attention, then applies a small neural network to each token position. **Decoder-only** means it uses a causal mask so each position can use only earlier tokens (and itself), never future text. Here “decoder” describes the network architecture; **decoding** also names the separate runtime process of generating output one token at a time.
+
+The general Transformer was introduced in the paper [Attention Is All You Need](https://arxiv.org/abs/1706.03762). The original architecture includes both an encoder and a decoder; nano-lm uses the decoder-only style common to text-generating GPT models.
+
+![Public GPT architecture diagram showing embeddings, repeated Transformer blocks, and next-token output](https://upload.wikimedia.org/wikipedia/commons/5/51/Full_GPT_architecture.svg)
+
+_Image: “Full GPT architecture.svg” by Marxav and Mrmw, via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Full_GPT_architecture.svg), dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)._
+
+The interactive flow below traces generation: when a token is chosen, it is appended and becomes part of the context for the next prediction.
+
+<pre class="mermaid">
+flowchart LR
+    A[Text prompt] --> B[Tokenizer]
+    B --> C[Token IDs]
+    C --> D[Embeddings and positions]
+    D --> E[Transformer blocks]
+    E --> F[Scores for next token]
+    F --> G[Choose a token]
+    G --> H[Append token]
+    H --> I{Finished?}
+    I -- No --> E
+    I -- Yes --> J[Display answer]
+</pre>
+
+```text
+token vectors + position information
+        ↓
+[RMSNorm → attention → add to input → RMSNorm → feed-forward → add to input]
+        ↓ repeat the block
+scores over the vocabulary → probabilities for the next token
+```
+
+An **attention head** is one learned view of the context. Multiple heads can learn to focus on different relationships. A **residual connection** adds a block's update to the vector already flowing through the model, so each block can refine the representation instead of rebuilding it from scratch. Normalization keeps vector scales well behaved. The final linear layer converts the last vector into one score, or **logit**, per vocabulary token.
 
 ## From ordinary text to numbers
 
@@ -63,6 +126,8 @@ Some token IDs are reserved for structure: beginning and ending messages, ending
 ## Inside the model
 
 The model turns each token ID into a vector of 768 numbers, then passes the vectors through 12 Transformer blocks. Each block has two main parts: attention shares information across positions, and a feed-forward network transforms each position. A final output layer produces a score for every possible next token.
+
+“100.1 million parameters” means the model has about 100.1 million learned numerical values. It does not mean it memorized 100 million words. The parameters are shared across all positions and are reused for every generated token.
 
 ```text
 text → token IDs → token vectors
@@ -92,7 +157,29 @@ Attention(Q, K, V) = softmax(Q × Kᵀ / √d) × V
 
 `Q × Kᵀ` scores how well each query matches each key. Dividing by `√d` keeps scores from growing too large. `softmax` turns the scores into weights that add up to 1; those weights are used to combine the values. A **causal mask** blocks future positions, so a token can only use itself and earlier tokens when learning next-token prediction.
 
+One way to picture a single attention step: the current token asks a question (query), compares it with labels attached to earlier tokens (keys), then blends the earlier tokens' information (values). If “Paris” is relevant to a later question about France, the query-key match can give that position a larger weight. The network learns the queries, keys, and values from data; these labels are an intuition, not literal stored questions or facts. The weights for a row add to 1, so attention forms a weighted mixture of available values.
+
 In ordinary multi-head attention, every query head has its own key and value head. nano-lm uses **grouped-query attention (GQA)**: 12 query heads share just 4 key/value heads. Each group of three queries uses one key/value pair. This cuts the stored key/value information to one third of the 12-head version. nano-lm uses PyTorch's fused scaled dot-product attention operation; it does not implement FlashAttention-2. On the project's NVIDIA T4 hardware, PyTorch selects its memory-efficient attention kernel instead.
+
+The Q, K, and V names can sound abstract, but their job is practical: decide **what this position is looking for**, **what each position can match on**, and **what information to pass along**. GQA keeps several query views while sharing a smaller set of keys and values. This saves cache memory; it does not mean that only four parts of the sentence are considered.
+
+This public diagram shows how a query is compared with keys and how the resulting weights combine the values. It is a close-up of the attention equation above; GQA changes how heads share keys and values, not the basic calculation.
+
+![Public query-key-value attention diagram showing query and key scores converted into weights that combine values](https://upload.wikimedia.org/wikipedia/commons/8/81/Attention-qkv.png)
+
+_Image: “Attention-qkv.png” by Numiri, via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Attention-qkv.png), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Shown without modification._
+
+<pre class="mermaid">
+flowchart LR
+    Q[Current token query Q] --> S[Compare Q with earlier keys K]
+    K[Earlier token keys K] --> S
+    S --> W[Softmax: turn scores into weights]
+    W --> M[Weighted mixture]
+    V[Earlier token values V] --> M
+    M --> O[Context-aware token vector]
+</pre>
+
+The model also uses **QK-norm**: it normalizes query and key vectors before comparing them. If these vectors grow too large, their dot products can become extreme and the softmax can concentrate too sharply on a few positions. Keeping their scale under control helps make attention and training more stable, especially with fp16 calculations.
 
 ### Position, feed-forward layers, and normalization
 
@@ -113,13 +200,44 @@ SiLU(z)   = z × sigmoid(z)
 
 The gate controls which parts of the transformed vector pass through. In this model, the feed-forward layers contain most of the per-layer parameters. **RMSNorm** rescales each vector using its root-mean-square value, without subtracting the mean. Residual connections add each attention or feed-forward result back to its input instead of replacing it.
 
+In everyday terms, normalization is similar to adjusting the volume of a signal before processing it: the information remains, but the scale is kept predictable. RMSNorm computes the root-mean-square size of a vector and scales it toward a learned target size. It does not make values identical and does not remove all variation. nano-lm uses **pre-norm**, meaning the normalization is applied before attention and before the feed-forward calculation in each block. Its normalization calculations use fp32, even when some other operations use fp16.
+
+In symbols, for vector `x`, one simplified RMSNorm form is `RMSNorm(x) = g ⊙ x / sqrt(mean(x²) + ε)`, where `g` is a learned scale and `ε` prevents division by zero. The useful idea is simply “measure the vector's typical size, then rescale it.”
+
+The names **RMSNorm** and **RMSProp** are easy to mix up, but they do different jobs. RMSNorm is a layer inside the network that keeps activation sizes manageable. RMSProp is an optimizer, a method for updating learned weights during training. nano-lm uses RMSNorm in the model and **AdamW**, not RMSProp, to train its weights.
+
+### What a feed-forward layer adds
+
+Attention lets one token use information from other positions. The feed-forward network is the other half of a Transformer block: it processes each position's current vector independently, expanding it into a wider temporary representation, applying a learned non-linear transformation, and projecting it back to the model width. The non-linearity matters because stacking only linear operations would still behave like one linear operation. nano-lm uses **SwiGLU**, whose learned gate can let some features through more strongly than others. In short, attention shares information across tokens; feed-forward layers transform what each token now represents.
+
 ## How the model learned
 
 Training has two stages. **Pre-training** teaches the model to predict the next token in general text. **Supervised fine-tuning (SFT)** then teaches it to respond in assistant conversations and follow the project's chat and tool formats.
 
 ### Pre-training
 
-The training text was assembled from three sources: about 60% FineWeb-Edu-dedup, 30% Cosmopedia-v2, and 10% FineMath-4+. The data pipeline tokenizes and packs text into consecutive 2,048-token examples, adding an end-of-document marker. A deterministic batcher lets a training run resume from its step without saving a separate data-loader position.
+**Training** means showing examples to the network, measuring how far its predictions are from the desired ones, and adjusting the learned weights to reduce that error. In **pre-training**, the desired answer is simply the next token in a text passage. If the passage is “The sky is blue”, the model learns a series of predictions: after “The”, expect “sky”; after “The sky”, expect “is”; and so on. The cross-entropy loss is a score that gets larger when the model assigns low probability to the correct next token. Training tries to make this score smaller.
+
+For `N` next-token predictions, the basic objective can be written as `loss = −(1/N) Σ log P(correct next token)`. In plain language: give a low loss when the correct continuation had high probability, and a high loss when it had low probability.
+
+The text was assembled from three sources: about 60% FineWeb-Edu-dedup (filtered web text), 30% Cosmopedia-v2 (synthetic textbook-like explanations), and 10% FineMath-4+ (math text and worked solutions). Mixing sources gives the model different kinds of language and examples. The pipeline tokenizes and packs text into consecutive 2,048-token examples, adding an end-of-document marker. A deterministic batcher lets a training run resume from its step without saving a separate data-loader position. The [datasets documentation](https://github.com/khaleddeissa/nano-lm/blob/main/docs/13_datasets.md) explains filtering, sources, and the separate fine-tuning data in more detail.
+
+<pre class="mermaid">
+flowchart LR
+    A[Text datasets] --> B[Clean and tokenize]
+    B --> C[Next-token examples]
+    C --> D[Model predictions]
+    D --> E[Compare with correct next tokens]
+    E --> F[Loss and gradients]
+    F --> G[Optimizer updates weights]
+    G --> D
+</pre>
+
+### Batches, gradients, and the optimizer
+
+A **batch** is a group of examples processed together. The model compares its predictions with the known next tokens and computes a **gradient**: a set of directions indicating how each learned weight should change to reduce the loss. **Backpropagation** is the calculation that traces the prediction error backward through the network to find those directions. An **optimizer** uses them to update the weights. nano-lm uses AdamW, which tracks smoothed gradient information to choose an update size for each weight; its weight-decay part gently discourages some weights from growing unnecessarily large. This is why optimizer is not another name for the model: it is the training rule that changes the model.
+
+The desired global batch is too large to fit in one T4's memory, so training uses **gradient accumulation**. It processes several small batches, adds their gradients together, then makes one optimizer update. With four examples per micro-batch, eight accumulation steps, and two GPUs, one update represents `4 × 8 × 2 = 64` sequences. **Gradient clipping** caps an unusually large combined gradient, reducing the chance that one loss spike causes a damaging update.
 
 The dataset building steps are shown in the [dataset preparation notebook](https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-1-dataset.ipynb); the end-to-end pre-training and SFT run is in the [training notebook](https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-2-training.ipynb).
 
@@ -131,13 +249,17 @@ The completed run processed **300 million tokens** in **2,288 steps**. Each opti
 = 131,072 tokens per optimizer step
 ```
 
-Training used two NVIDIA T4 GPUs with data parallelism (DDP): each GPU holds a copy of the model, processes part of the batch, and synchronizes gradients before the update. The T4 does not support bfloat16, so matrix operations used fp16 autocasting and gradient scaling while the master weights remained fp32. The optimizer was AdamW, with gradient clipping and a warm-up then cosine-decay learning-rate schedule.
+Training used two NVIDIA T4 GPUs with **Distributed Data Parallel (DDP)**. Each GPU holds a copy of the same model and works on different examples; the GPUs then average their gradients so both copies make the same update. This lets the run process more examples per step, although synchronization has a cost. The T4 does not support bfloat16, so matrix operations used fp16 autocasting while the master weights remained fp32. fp16 uses less memory and can run faster, but its numeric range is limited: very small gradients may round down to zero, and very large values may overflow.
+
+**GradScaler** helps with that fp16 range problem. It temporarily multiplies the loss before calculating gradients, making small gradients easier to represent. Before the optimizer update, it divides the gradients back to their intended scale; if it detects invalid values such as infinity or NaN, it skips that update and adjusts the scale. It is a numerical-safety aid during training, not a model layer and not part of ordinary inference. The run also warms the learning rate up gradually, then lowers it over time, giving training a gentler start and smaller final steps.
 
 Checkpoints save the model weights and the optimizer/training state. The run records a configuration signature and weight hash; when resuming, it checks those match so a changed configuration or mismatched checkpoint is not silently continued. Checkpoints can sync to Hugging Face, allowing a later training session to continue.
 
 ### Supervised fine-tuning and chat format
 
-SFT used **221,234 training conversations over three epochs**. Its data combined compact SmolTalk conversations, knowledge and grounded-answer examples, MetaMathQA and GSM8K training examples, generated reasoning and tool-use tasks, and identity examples. The project uses a ChatML-style format with system, user, assistant, and tool roles.
+**Supervised fine-tuning (SFT)** is another short training stage, now using examples with a desired response. Pre-training teaches continuation in general; SFT teaches the model what an assistant conversation should look like. nano-lm used **221,234 training conversations over three epochs**. Its data combined compact SmolTalk conversations for general chat, knowledge and grounded-answer examples for factual responses and context use, MetaMathQA and GSM8K training examples for worked maths, generated reasoning and tool-use tasks for controlled examples, and identity examples so the model can describe itself honestly.
+
+Each conversation is built from **messages**, which are records with a role and content. A `system` message gives instructions, `user` contains the person's input, `assistant` is the model's response, and `tool` carries a result returned by external code. An assistant message can also have a separate reasoning field or structured tool-call records; a tool message can name which tool replied. These roles are labels that tell the template how to frame the text, not four different neural networks. The project uses a ChatML-style format with explicit boundary tokens, so the model can learn where each message begins and ends.
 
 A key implementation detail is **loss masking**. The model sees the full conversation, but only assistant responses and the assistant's end marker contribute to the SFT loss. User questions, system instructions, and tool results are masked. This trains the model to produce answers, not to imitate the user or memorise the prompt. Long samples are dropped instead of cut off mid-answer.
 
@@ -165,9 +287,29 @@ The **model does not execute the tool**. The host validates and runs the registe
 
 Included tools cover arithmetic, unit conversion, and current time. Demo tools include deterministic, offline examples for search and weather; they do not connect to the live internet. A separate optional integration provides live web search when configured by the application.
 
+### Messages and the agent's input/output types
+
+The project has a few small data types that keep the conversation organized. A **`Message`** is one item with a role and content; an assistant message may additionally carry a thinking field or structured `ToolCall`s. A **`ToolCall`** records a tool name and its arguments. These structured fields are safer and easier for the host program to inspect than trying to guess intent from ordinary prose.
+
+The surrounding agent has three useful types: **`AgentInput`** is what the caller sends (the message list, thinking choice, sampling settings, and tool-round limit); **`AgentOutput`** is the completed response plus messages produced, usage counts, finish reason, and warnings; and **`AgentEvent`** is one update during streaming. Events can report `thinking`, visible `text`, a `tool_call`, a `tool_result`, or `done`. This separation lets a notebook or user interface show text as it arrives, run approved tools through the host, and still receive a final structured result. The roles and types organize data; they are not extra model components.
+
 ## Generating text: prefill, decode, and caches
 
 Generation has two phases. **Prefill** processes the prompt positions in parallel and fills the KV cache. **Decode** produces one token at a time, reading the available context to predict the next token. The time to first token mostly includes prefill; the wait between later tokens mostly comes from decode.
+
+<pre class="mermaid">
+flowchart TD
+    A[Prompt] --> B[Prefill all prompt tokens]
+    B --> C[Store keys and values in KV cache]
+    C --> D[Predict one new token]
+    D --> E[Add token and its key/value]
+    E --> F{Stop token or length limit?}
+    F -- No --> D
+    F -- Yes --> G[Return generated text]
+    H[Matching earlier prompt] -. reuse .-> C
+</pre>
+
+The distinction is easier to see in a prompt like “A small bird sat on the”. During **prefill**, the model processes all of those prompt tokens and prepares the internal information needed to continue. During **decode**, it predicts a token such as “branch”, adds it to the sequence, and predicts again. The next-token layer produces logits (raw scores); a softmax conceptually turns them into probabilities. Greedy decoding picks the highest-scoring token. Sampling can choose among likely alternatives: temperature adjusts how peaked the probabilities are, while top-k and top-p limit the candidate set. These settings change the style and variability of output, not the model's underlying knowledge.
 
 ### Keeping a long chat useful: `HistoryCompactor`
 
@@ -190,9 +332,13 @@ history.extend(answer.new_messages)
 
 Reuse the same `memory` and `history` objects across turns; for a new chat, clear or rebuild `history` and call `memory.reset()`. The summary is only kept in process memory, so it is not a permanent record. Treat it as a convenience for conversational continuity, not a precise transcript or a source of truth. The standalone agent still uses oldest-turn dropping unless the caller adds this compactor.
 
-The **KV cache** stores attention keys and values for tokens already processed. Without it, the model would need to recompute that information as it generates each new token. For nano-100m at the full 2,048-token context, the documented fp16 cache is about **25 MB**. With GQA it is about one third the size of a 12-key/value-head cache. The project tests that cached token-by-token decoding gives the same logits as a full forward pass.
+The **KV cache** is short for **key-value cache**. To understand why it exists, remember that attention compares a new token's query with keys from earlier tokens, then uses their values to build context. While generating the next word, those earlier tokens have not changed, so their keys and values do not need to be calculated again. The cache keeps them ready; only the new token's key and value are added. This avoids repeating work at every decoding step.
+
+Without a KV cache, generating a sequence of `n` tokens repeatedly processes much of the same prefix. With a cache, each earlier token's key and value are computed once and reused. In exchange, the cache occupies memory and grows with the number of tokens, layers, and key/value heads. For nano-100m at the full 2,048-token context, the documented fp16 cache is about **25 MB**. With GQA it is about one third the size of a 12-key/value-head cache. The project tests that cached token-by-token decoding gives the same logits as a full forward pass.
 
 The separate **prompt-prefix cache** reuses the longest already-seen token prefix across requests. It is an in-process least-recently-used cache with up to eight entries. It can also reuse the generated part of an earlier turn, which helps when an agent calls a tool and then continues the same conversation. Exact token IDs matter; if the tokenized prefix differs, reuse stops at the first difference. Prompt caching changes how much computation is repeated, not what answer the model should produce.
+
+These are two related caches at different moments. The **KV cache** avoids recomputing earlier tokens while one answer is being generated. The **prompt-prefix cache** saves a snapshot so a later request can reuse the matching beginning of an earlier prompt. Think of the first as keeping your place while reading one chapter, and the second as bookmarking pages you have already read for your next visit. The cache stores intermediate calculations, not the model's factual knowledge or a permanent conversation memory.
 
 The engine processes uncached prompts in chunks of 512 tokens. It supports greedy or sampled output, temperature, top-k, top-p, and an optional repetition penalty. Its default settings favor accuracy for a small model: temperature 0.2, top-k 40, top-p 0.9, with repetition penalty off. A loop guard can stop repeated patterns. The prompt must leave room for at least 16 new tokens in the 2,048-token context.
 
@@ -212,9 +358,15 @@ The repository does not report a general tokens-per-second inference benchmark f
 
 Other memory and speed choices are explicit in the implementation. Grouped-query attention reduces KV-cache size. Tied embeddings reduce the parameter count. Fused scaled dot-product attention avoids materializing the entire attention-score matrix in memory. Gradient checkpointing is implemented for training: it recomputes layer activations during backpropagation, saving memory at roughly 30% extra compute time. More advanced ideas such as quantization, speculative decoding, sliding-window attention, paged caches, and continuous batching are not implemented in this project.
 
+### Quantization, in plain language
+
+**Quantization** stores model numbers with fewer bits. For example, an fp32 value uses 32 bits; an 8-bit representation uses 8 bits, so the stored weights can take roughly one quarter of the space. This can reduce memory use and sometimes speed up inference, especially on hardware with fast low-bit operations. The trade-off is rounding: the smaller representation approximates the original values, and too much approximation can hurt output quality. Quantization is not currently implemented in nano-lm; the downloadable inference checkpoint described here is FP16. FP16 is already smaller than fp32, but it is a floating-point format, not the low-bit quantization discussed above.
+
 ## How well does it answer?
 
 The project created a held-out evaluation set of **570 cases** with new question phrasings and names. It measures two things: whether an answer is **appropriate** (on topic and in the expected form) and whether it is **exactly correct** (the expected fact, answer, or tool arguments).
+
+An **evaluation set** is a collection of questions kept aside to check the model after training. nano-lm deliberately uses new phrasings and names so a score reflects whether the model handles a task pattern, rather than simply repeating an example it saw word-for-word. “Appropriate” asks whether the response is the right kind of response; “exactly correct” checks its factual answer or tool arguments. A response can be appropriate but wrong, which is why both scores matter. This project-built set is useful for diagnosing nano-lm, but it is not a standardized benchmark for comparing models in general.
 
 | Category | Cases | Appropriate | Exactly correct |
 | --- | ---: | ---: | ---: |
@@ -267,5 +419,7 @@ print(result.message.content)
 ```
 
 The checkpoint uses nano-lm's own model configuration and loader; it is not directly compatible with the usual `AutoModelForCausalLM` shortcut. The `demo_registry()` tools are local examples, not live services. The model card identifies the model as English, text generation, and Apache-2.0 licensed; always check the dataset cards for their own conditions.
+
+For an interactive, GPU-backed tour that does not require writing this Python setup yourself, open the [nano-lm-3 inference showcase notebook](https://github.com/khaleddeissa/nano-lm/blob/main/notebooks/nano-lm-3-inference-showcase.ipynb) in Kaggle. It walks through loading the model on CUDA, ordinary inference, thinking mode, token-by-token streaming, tool calling, a multi-turn chat loop, and checking GPU use. The notebook has been run by the project author.
 
 nano-lm is useful as a working map of a small assistant: text becomes tokens, attention connects context, training shapes predictions, and runtime code handles caching, streaming, and tools. Its size makes the implementation possible to study piece by piece, while its measured results also show where a small model still needs improvement.
