@@ -5,6 +5,8 @@ excerpt: "A simple tour of nano-lm: how it reads and writes text, what attention
 references:
   - label: "The original Transformer paper: Attention Is All You Need"
     url: "https://arxiv.org/abs/1706.03762"
+  - label: "The Illustrated Transformer: a visual follow-up explanation"
+    url: "https://jalammar.github.io/illustrated-transformer/"
   - label: "Public GPT architecture diagram (Wikimedia Commons, CC0)"
     url: "https://commons.wikimedia.org/wiki/File:Full_GPT_architecture.svg"
   - label: "Public query-key-value attention diagram (Wikimedia Commons, CC BY-SA 4.0)"
@@ -81,7 +83,31 @@ The model also needs order. Without positions, the token vectors for “dog bite
 
 ### What “Transformer” and “decoder-only” mean
 
-A **Transformer** is a stack of repeated calculation blocks. Each block lets tokens exchange information using attention, then applies a small neural network to each token position. **Decoder-only** means it uses a causal mask so each position can use only earlier tokens (and itself), never future text. Here “decoder” describes the network architecture; **decoding** also names the separate runtime process of generating output one token at a time.
+A **Transformer** is a kind of neural network: a system that repeatedly applies learned numerical operations to input data. It is built from repeated blocks. In each block, attention lets token positions exchange information, then a feed-forward network changes the information at each position. A block does not contain a list of grammar rules; its behavior comes from numerical weights learned during training.
+
+The words **encoder** and **decoder** come from common Transformer designs. An encoder reads an input sequence and builds a contextual representation of it. It can usually look both left and right, because the whole input is already available. A decoder produces an output sequence piece by piece. Its causal mask hides future output positions so it cannot peek at the answer it is supposed to predict. An encoder-decoder model uses both: for example, an encoder reads “Where is the train station?” in English, then a decoder writes its French translation while consulting the encoded English sentence.
+
+nano-lm uses **decoder-only** because its basic job is continuation: given the conversation so far, predict the next token. The prompt and the answer are placed in one sequence, and the causal mask lets each position use the earlier conversation without seeing later answer tokens. This is a natural fit for chat generation and means the same stack processes both the prompt and the answer. “Decoder-only” does not mean it cannot understand an input; it means it processes input in the same left-to-right stream it uses to generate output.
+
+<pre class="mermaid">
+flowchart LR
+    subgraph E[Encoder style: read an input]
+        E1[Whole input sentence] --> E2[Can use words on both sides]
+        E2 --> E3[Contextual representation]
+    end
+    subgraph D[Decoder-only style: continue a sequence]
+        D1[Prompt so far] --> D2[Can use current and earlier tokens]
+        D2 --> D3[Predict next token]
+        D3 --> D4[Append token and repeat]
+    end
+    subgraph ED[Encoder-decoder style: transform input to output]
+        X1[Source sentence] --> X2[Encoder reads source]
+        X2 --> X3[Decoder writes target using source]
+        X3 --> X4[Translated sentence]
+    end
+</pre>
+
+There are three related uses of the word **decode** in this project, so it helps to keep them apart. A *decoder-only Transformer* is the model architecture just described. *Decoding* at runtime is the repeated process of choosing the next token and adding it to the answer. A *tokenizer's decoder* turns generated token IDs back into readable text. The first is a network design, the second is generation, and the third is text conversion.
 
 The general Transformer was introduced in the paper [Attention Is All You Need](https://arxiv.org/abs/1706.03762). The original architecture includes both an encoder and a decoder; nano-lm uses the decoder-only style common to text-generating GPT models.
 
@@ -114,6 +140,12 @@ scores over the vocabulary → probabilities for the next token
 ```
 
 An **attention head** is one learned view of the context. Multiple heads can learn to focus on different relationships. A **residual connection** adds a block's update to the vector already flowing through the model, so each block can refine the representation instead of rebuilding it from scratch. Normalization keeps vector scales well behaved. The final linear layer converts the last vector into one score, or **logit**, per vocabulary token.
+
+### A small walk-through: how the pieces cooperate
+
+Imagine the prompt is “Mina put the glass near the edge because it was”. First, the tokenizer turns the text into token IDs. Embeddings turn those IDs into vectors, and RoPE supplies their order. At the position for “it”, attention can compare that position with earlier positions such as “Mina”, “glass”, and “edge”. The model may learn a pattern where “it” is connected to “glass”; other heads may focus on nearby grammar or the phrase “near the edge”. The feed-forward part then refines each position's vector. After the 12 blocks, the output layer scores possible next tokens such as “wobbly”, “heavy”, or “fragile”.
+
+This is a simplified illustration, not a promise that one head has a human-readable job or that the model will always choose the sensible continuation. The important idea is the sequence: each block repeatedly mixes context and refines token representations until the final position contains enough information to score what could come next.
 
 ## From ordinary text to numbers
 
@@ -157,9 +189,51 @@ Attention(Q, K, V) = softmax(Q × Kᵀ / √d) × V
 
 `Q × Kᵀ` scores how well each query matches each key. Dividing by `√d` keeps scores from growing too large. `softmax` turns the scores into weights that add up to 1; those weights are used to combine the values. A **causal mask** blocks future positions, so a token can only use itself and earlier tokens when learning next-token prediction.
 
+Here is a tiny made-up calculation. Suppose a query gives three earlier keys the scores `[2, 1, 0]`. Softmax turns those scores into weights of about `[0.67, 0.24, 0.09]`: the first key matches most, but the others still contribute a little. If their value vectors were `[1, 0]`, `[0, 2]`, and `[3, 1]`, attention would combine them like this:
+
+```text
+0.67 × [1, 0] + 0.24 × [0, 2] + 0.09 × [3, 1]
+≈ [0.94, 0.57]
+```
+
+That result is the context mixture for this one position and one head. Real nano-lm vectors have 64 numbers per head, not two, and the scores come from learned query-key dot products. This small example just makes the weighting operation visible.
+
 One way to picture a single attention step: the current token asks a question (query), compares it with labels attached to earlier tokens (keys), then blends the earlier tokens' information (values). If “Paris” is relevant to a later question about France, the query-key match can give that position a larger weight. The network learns the queries, keys, and values from data; these labels are an intuition, not literal stored questions or facts. The weights for a row add to 1, so attention forms a weighted mixture of available values.
 
+Here is a more concrete way to read the formula. Suppose the current word is “it” in “The cup fell because it was cracked.” Its **query** is a learned vector representing the kind of context this position is seeking. Every earlier word has a **key**, another learned vector used for matching. Comparing the query with each key gives scores; softmax turns those scores into weights. If “cup” receives a high weight, its **value** vector contributes more to the context mixture. The result is sent back into the model for more processing. Q, K, and V are calculated from the current token vectors by learned projections; they are not literal text labels or a dictionary lookup.
+
+The causal mask matters here too. While learning to predict the token after “it”, that position may inspect “The cup fell because it”, but not “was cracked.” If it could see the future answer, training would amount to giving away the answer key.
+
 In ordinary multi-head attention, every query head has its own key and value head. nano-lm uses **grouped-query attention (GQA)**: 12 query heads share just 4 key/value heads. Each group of three queries uses one key/value pair. This cuts the stored key/value information to one third of the 12-head version. nano-lm uses PyTorch's fused scaled dot-product attention operation; it does not implement FlashAttention-2. On the project's NVIDIA T4 hardware, PyTorch selects its memory-efficient attention kernel instead.
+
+### What “heads in parallel” means
+
+Think of a token vector as a long worksheet. The model applies different learned projections to it to make query, key, and value vectors. In multi-head attention, it also makes several smaller query/key/value views, called **heads**. Each head performs the same kind of matching calculation at the same time, but with its own learned projection weights. One head might become sensitive to a nearby word, another to a name mentioned earlier, and another to word order. Those are examples of patterns heads can learn, not fixed roles assigned by a programmer.
+
+For nano-100m, the model width is 768. It makes 12 query heads of 64 numbers each (`12 × 64 = 768`). The results of those heads are joined back together and projected into a 768-number update. Because the heads are independent calculations within a layer, the GPU can process them in parallel. Parallel here means the heads run side by side for the same layer; the model still goes through its 12 Transformer blocks in order.
+
+You can picture the shape change like dividing a 768-column worksheet into 12 smaller worksheets, each with 64 columns. Every head computes its own attention mixture. Then the 12 results are placed side by side again, and a learned output projection mixes them into the next 768-number vector. The splitting is a calculation detail: the model does not split the sentence into 12 chunks, and all heads can look across the same available token positions.
+
+GQA keeps all 12 query views but uses only 4 key/value views. Each key/value head is shared by a group of 3 query heads. Sharing reduces the K/V information that must be kept in memory for each earlier token, which is especially helpful during generation. It does not shrink the number of query heads, and it does not mean the model reads only four tokens.
+
+<pre class="mermaid">
+flowchart TD
+    X[One token vector] --> Q[12 query projections]
+    X --> KV[4 key/value projections]
+    Q --> A1[Queries 1 to 3 attend with K/V group 1]
+    KV --> A1
+    Q --> A2[Queries 4 to 6 attend with K/V group 2]
+    KV --> A2
+    Q --> A3[Queries 7 to 9 attend with K/V group 3]
+    KV --> A3
+    Q --> A4[Queries 10 to 12 attend with K/V group 4]
+    KV --> A4
+    A1 --> C[Join all 12 head results]
+    A2 --> C
+    A3 --> C
+    A4 --> C
+    C --> O[Output projection]
+</pre>
 
 The Q, K, and V names can sound abstract, but their job is practical: decide **what this position is looking for**, **what each position can match on**, and **what information to pass along**. GQA keeps several query views while sharing a smaller set of keys and values. This saves cache memory; it does not mean that only four parts of the sentence are considered.
 
@@ -205,6 +279,8 @@ In everyday terms, normalization is similar to adjusting the volume of a signal 
 In symbols, for vector `x`, one simplified RMSNorm form is `RMSNorm(x) = g ⊙ x / sqrt(mean(x²) + ε)`, where `g` is a learned scale and `ε` prevents division by zero. The useful idea is simply “measure the vector's typical size, then rescale it.”
 
 The names **RMSNorm** and **RMSProp** are easy to mix up, but they do different jobs. RMSNorm is a layer inside the network that keeps activation sizes manageable. RMSProp is an optimizer, a method for updating learned weights during training. nano-lm uses RMSNorm in the model and **AdamW**, not RMSProp, to train its weights.
+
+If you did use **RMSProp**, it would adjust a weight using both the current gradient and a running average of recent squared gradients. Roughly, it scales each gradient by `1 / sqrt(average of recent gradient² + ε)`. A weight with consistently large gradients gets a smaller step; one with smaller gradients can get a larger relative step. This adaptive step size can help when different weights learn at different speeds. **AdamW** also tracks an average of gradient directions and squared gradients, then adds a separate weight-decay rule. nano-lm chose AdamW for its training runs; RMSProp is mentioned here because its name resembles RMSNorm, but it is not the optimizer used in this project.
 
 ### What a feed-forward layer adds
 
@@ -297,6 +373,8 @@ The surrounding agent has three useful types: **`AgentInput`** is what the calle
 
 Generation has two phases. **Prefill** processes the prompt positions in parallel and fills the KV cache. **Decode** produces one token at a time, reading the available context to predict the next token. The time to first token mostly includes prefill; the wait between later tokens mostly comes from decode.
 
+This runtime decoding happens after an application calls the inference engine, for example through `NanoEngine.generate()` or `NanoEngine.stream_tokens()` (the agent also exposes `run()` and `run_stream()`). The engine first turns the conversation messages into prompt token IDs. It prefills that prompt, selects one new token, appends it, and feeds it back through the model to get the next token's scores. This repeats until a stop token or length limit. A non-streaming call collects all tokens and returns at the end; a streaming call yields text as soon as complete pieces are available. The tokenizer's streaming decoder separately buffers partial byte sequences so a multi-byte character is not shown broken in half.
+
 <pre class="mermaid">
 flowchart TD
     A[Prompt] --> B[Prefill all prompt tokens]
@@ -310,6 +388,10 @@ flowchart TD
 </pre>
 
 The distinction is easier to see in a prompt like “A small bird sat on the”. During **prefill**, the model processes all of those prompt tokens and prepares the internal information needed to continue. During **decode**, it predicts a token such as “branch”, adds it to the sequence, and predicts again. The next-token layer produces logits (raw scores); a softmax conceptually turns them into probabilities. Greedy decoding picks the highest-scoring token. Sampling can choose among likely alternatives: temperature adjusts how peaked the probabilities are, while top-k and top-p limit the candidate set. These settings change the style and variability of output, not the model's underlying knowledge.
+
+For a miniature example, imagine the output layer assigns the candidate tokens `branch`, `nest`, and `cloud` raw scores (logits) `[2, 1, 0]`. Softmax converts them to probabilities of roughly 67%, 24%, and 9%. Greedy decoding chooses `branch`, the largest one. Sampling may choose `nest`, because it still has some probability. After choosing, the model appends that token and calculates a fresh distribution for the next position. The vocabulary has 32,000 possible IDs in nano-lm, so this toy list shows only three candidates.
+
+The visual explainer [The Illustrated Transformer](https://jalammar.github.io/illustrated-transformer/) walks through embeddings, attention scores, multi-head attention, and the original encoder-decoder layout with diagrams. Its original example uses an encoder-decoder model; nano-lm's decoder-only design follows the left-to-right generation path described here.
 
 ### Keeping a long chat useful: `HistoryCompactor`
 
