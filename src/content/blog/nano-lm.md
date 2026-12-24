@@ -85,7 +85,17 @@ The model also needs order. Without positions, the token vectors for “dog bite
 
 A **Transformer** is a kind of neural network: a system that repeatedly applies learned numerical operations to input data. It is built from repeated blocks. In each block, attention lets token positions exchange information, then a feed-forward network changes the information at each position. A block does not contain a list of grammar rules; its behavior comes from numerical weights learned during training.
 
-The words **encoder** and **decoder** come from common Transformer designs. An encoder reads an input sequence and builds a contextual representation of it. It can usually look both left and right, because the whole input is already available. A decoder produces an output sequence piece by piece. Its causal mask hides future output positions so it cannot peek at the answer it is supposed to predict. An encoder-decoder model uses both: for example, an encoder reads “Where is the train station?” in English, then a decoder writes its French translation while consulting the encoded English sentence.
+Your understanding is partly right: a typical **encoder** can use the whole input, including words to the left and right of the current word. A **causal decoder** can use only the current position and positions before it in the sequence. The reason for the mask is to prevent a next-token model from seeing the answer it is meant to predict.
+
+There are three common arrangements, and “encoder” does not mean “translation-only”:
+
+| Design | What each position can look at | Common jobs |
+| --- | --- | --- |
+| Encoder-only | All positions in the input | Classifying text, finding similar texts, extracting information, or filling a missing word. |
+| Decoder-only | The current and earlier positions in one sequence | Continuing text, chat, code generation, and other next-token tasks. nano-lm uses this design. |
+| Encoder-decoder | The encoder reads the whole source; the decoder reads its output prefix and can also attend to the encoded source | Translation and other input-to-output tasks such as summarization. |
+
+In an encoder-decoder translation model, the decoder is not blind to the future *source* words: a separate cross-attention step lets it consult the encoder's representation of the full source sentence. Its causal mask applies to the *target sentence being written*, so it cannot look ahead at future translated words. nano-lm has no separate encoder or cross-attention: the prompt and generated answer share one left-to-right sequence. That matches its “continue this conversation” training goal.
 
 nano-lm uses **decoder-only** because its basic job is continuation: given the conversation so far, predict the next token. The prompt and the answer are placed in one sequence, and the causal mask lets each position use the earlier conversation without seeing later answer tokens. This is a natural fit for chat generation and means the same stack processes both the prompt and the answer. “Decoder-only” does not mean it cannot understand an input; it means it processes input in the same left-to-right stream it uses to generate output.
 
@@ -143,9 +153,58 @@ An **attention head** is one learned view of the context. Multiple heads can lea
 
 ### A small walk-through: how the pieces cooperate
 
-Imagine the prompt is “Mina put the glass near the edge because it was”. First, the tokenizer turns the text into token IDs. Embeddings turn those IDs into vectors, and RoPE supplies their order. At the position for “it”, attention can compare that position with earlier positions such as “Mina”, “glass”, and “edge”. The model may learn a pattern where “it” is connected to “glass”; other heads may focus on nearby grammar or the phrase “near the edge”. The feed-forward part then refines each position's vector. After the 12 blocks, the output layer scores possible next tokens such as “wobbly”, “heavy”, or “fragile”.
+First, the counts: **one nano-100m model has 12 Transformer blocks**. People often call these blocks “layers”; in this article, those two words mean the same thing. **Inside each block** is one attention sublayer and one feed-forward sublayer. The attention sublayer has **12 query heads**, with **4 key/value heads shared in groups**. So it is not 12 separate Transformers, and it is not 12 full, independent Q/K/V sets.
 
-This is a simplified illustration, not a promise that one head has a human-readable job or that the model will always choose the sensible continuation. The important idea is the sequence: each block repeatedly mixes context and refines token representations until the final position contains enough information to score what could come next.
+Imagine the prompt is “Mina put the glass near the edge because it was”. The tokenizer turns it into IDs; each position gets a vector and a position signal. The picture below writes the sentence as words for readability, although BPE may split a word into multiple positions. It expands one Transformer block and follows the query at “was”. **Every input position is processed by all twelve query heads in that block at the same time.** The sentence is not cut into twelve pieces, and it is not one head per word. In every head, each position gets its own query. The head compares those queries with keys from allowed positions and uses the resulting weights to blend those positions' value vectors. nano-100m has 12 query heads and 4 key/value heads; each group of 3 query heads shares one key/value head.
+
+For the “was” query, every head makes a different set of weights over the same allowed earlier positions. In a made-up example, Head 1 might assign 60% of its weight to “glass” and 25% to “edge”; Head 2 might assign 50% to “because” and 30% to “it”. Each head multiplies the corresponding value vectors by its weights and adds them together, producing 64 numbers for “was”. These percentages are only teaching examples, not nano-lm measurements. The real weights are learned numbers and usually cannot be summarized as a neat human concept.
+
+After attention, the twelve 64-number results for each position are joined (`12 × 64 = 768`) and projected back to the model width. A residual connection adds that attention update to the incoming vector. RMSNorm keeps the scale steady. The same feed-forward network is then applied separately to every position: it changes the features at “Mina”, “put”, “glass”, and the other positions, without mixing words with one another. Another residual addition keeps the earlier information. That completes one block. The updated sequence then enters block 2, and the same process repeats through block 12.
+
+At the final prompt position, “was”, the output layer converts its final vector into 32,000 scores, one for each token in nano-lm's vocabulary. Softmax can turn those scores into probabilities. The model can then choose a next token, append it after “was”, and run another decode step. The drawing shows the architecture and data flow exactly at a high level; any example “focus” or likely next word is illustrative. We cannot tell from this diagram that a particular real head has a neat human label, and the figure does not show measured activations from the trained checkpoint.
+
+### What comes out of a head, a block, and the whole model?
+
+This is the key distinction: **the heads and blocks pass numbers to one another; they do not emit words.** A word-looking result appears only after the final output scores are converted to a token choice.
+
+| Stage | What it produces for each position | Is it a word yet? |
+| --- | --- | --- |
+| One attention head | A list of **64 numbers**: that head's weighted blend of value information. | No. It is a small numerical update. |
+| All 12 heads together | Their 12 lists are joined (`12 × 64 = 768`) and projected into one **768-number vector** for that position. | No. Still numbers. |
+| Feed-forward part | A changed **768-number vector** for each position. The same network is applied separately at every position. | No. Still numbers. |
+| One Transformer block (also called one layer here) | The updated sequence: one **768-number vector per input position**. | No. The same prompt positions continue to the next block. |
+| After all 12 blocks + output layer | For the final position, **32,000 scores**, one for each vocabulary token ID. | Not yet. Scores are not text. |
+| Choose and decode one token | One token ID, then its visible text spelling. A token may be a whole word, a word piece, punctuation, or spacing. | Yes, it becomes a text piece. |
+
+Here is the same journey with the data sizes shown. `T` means how many token positions are in the current prompt; the batch dimension is omitted because inference here uses one sequence.
+
+In everyday wording, an **attention head** is one attention calculation: it has a query projection and reads keys and values. Q, K, and V are three numeric roles inside that calculation, not three separate heads. A block has 12 query heads; groups of three query heads share one of its four key/value heads. Every token position is processed by all 12 query heads in parallel.
+
+| Place in the journey | Shape in nano-100m | What it means |
+| --- | --- | --- |
+| Tokenizer output | `T` integer IDs | One ID per token piece. |
+| Embedding output / block input | `T × 768` numbers | One vector per position. |
+| Query projections in one block | `12 × T × 64` numbers | 12 query-head views for all positions. |
+| Key and value projections | each `4 × T × 64` numbers | Four K heads and four V heads, each shared across 3 query heads. |
+| Attention + output projection | `T × 768` numbers | Joined head results, one updated vector per position. |
+| SwiGLU feed-forward | `T × 768` in and `T × 768` out | Internally expands to width 2,048, processes each position separately, then returns to 768. |
+| Final output layer during generation | last `768`-number vector → `32,000` scores | Scores for possible next token IDs. During training, the model also scores earlier positions to learn what token should follow each one. |
+
+There are **two different kinds of weights/probabilities** here. Attention weights answer “which earlier positions should this head use?” The final vocabulary probabilities answer “which token ID should come next?” Head weights are over positions; output probabilities are over the 32,000 token IDs. Head weights never directly choose a word.
+
+So for this prompt, the “was” position stays a vector through all 12 blocks. At the end, the model might score the token `fragile` highest. It chooses that token ID and the tokenizer displays `fragile` (or possibly just one piece of that word). Then the selected token is appended to the prompt, and the model repeats the process to choose what comes after it. During the next decode step, the new token is processed; the model does not turn all 12 heads into 12 words.
+
+![Simple five-step figure showing the full prompt entering all attention heads, the heads making different weighted mixtures, their numeric outputs being joined, the feed-forward network and 12 repeated blocks, then token probabilities selecting the next text piece](../../assets/blog/nano-lm-forward-pass.svg)
+
+_The diagram expands the structure of one representative block and marks that the same pattern repeats 12 times. The colored head groups show nano-100m's 12 query heads sharing four key/value heads; they do not claim that a specific group learned a human-readable purpose._
+
+![Diagram following the final prompt vector through blocks 1 to 12, then through the vocabulary projection and softmax to one selected token](../../assets/blog/nano-lm-blocks-to-token.svg)
+
+There is **no averaging of the twelve blocks**. Block 2 receives Block 1's updated vectors; Block 3 receives Block 2's, and so on. Repeating the block gives the model more stages to refine and combine patterns. The final output layer alone turns the last position's vector into scores for possible next tokens.
+
+![Detailed diagram of one nano-100m block showing the full token sequence, the query for “was,” its query and shared key/value projections, attention weights, the 64-number head output, joined head outputs, residual additions, and the feed-forward network](../../assets/blog/nano-lm-one-block.svg)
+
+This close-up answers “what does a head do?” for the highlighted position. Every head repeats the same recipe for every position: make a query, score the allowed keys, turn scores into percentages, and use those percentages to blend the values. The pictured percentages are toy values only. Each head's result is a 64-number vector—not a word, sentence, or probability.
 
 ## From ordinary text to numbers
 
@@ -154,6 +213,14 @@ A neural network does not read letters directly. First, a **tokenizer** turns te
 Starting from bytes means unusual characters and emoji can still be represented: there is no unknown-character problem. The tokenizer also splits digits individually, so `1234` becomes `1 2 3 4`. That makes the same digit pieces reusable across different numbers, which is helpful for a small model learning arithmetic.
 
 Some token IDs are reserved for structure: beginning and ending messages, ending a document, marking reasoning, and opening or closing a tool call. These markers let the model and runtime identify boundaries exactly, including while text is streaming.
+
+### What is a “position” in the sentence?
+
+A **position** is simply a numbered slot in the token sequence after tokenization: first piece, second piece, third piece, and so on. It is not a location in a sentence diagram and does not itself mean “subject” or “noun.” If the displayed word `glass` is split into two BPE tokens, those are two positions. At every position, the model keeps a vector of numbers. RoPE adds the order signal so attention can tell which vector came before another.
+
+![Diagram showing text divided into tokenizer pieces, each piece assigned a token ID and position number, then looked up as a 768-number vector with position information](../../assets/blog/nano-lm-token-positions.svg)
+
+The key format to remember is: readable text becomes token IDs, and token IDs become vectors. The Transformer blocks receive the vectors, not the original sentence as words. One vector stays aligned with each token position as it moves through the blocks.
 
 ## Inside the model
 
@@ -178,6 +245,47 @@ Here are the main implementation choices in the trained 100M model:
 | Feed-forward network | SwiGLU, width 2,048 | A gated transformation applied to each token vector. |
 | Normalization | Pre-norm RMSNorm, calculated in fp32 | Keeps values at a stable scale; normalization is done before each main block component. |
 | Connections | Residual additions; no linear biases | Each block adds its update to the existing vector, helping information and training signals pass through the stack. |
+
+### Where do 100.1 million parameters come from?
+
+A **parameter** is one learned number inside a weight matrix or normalization scale. A model's parameter count is the number of these learned numbers added together. It is not a count of words, examples, or predictions. For nano-100m, the pieces add up like this (biases are disabled in the linear layers):
+
+The same counting rule works for other Transformer designs: for every distinct learned matrix, multiply its input width by its output width, then add learned normalization scales and any other learned tables. Encoder layers, decoder layers, and encoder-decoder cross-attention each bring their own matrices. If two parts share one weight table, count that table once. The architecture and dimensions determine the total; the name “LLM” does not.
+
+| Part | Calculation | Learned numbers, approximately |
+| --- | --- | ---: |
+| Token embedding table | `32,000 vocabulary entries × 768 numbers` | 24,576,000 |
+| Attention projections in one block | Q: `768 × 768`; K: `768 × 256`; V: `768 × 256`; output: `768 × 768`; plus Q/K norm scales | 1,572,992 |
+| SwiGLU feed-forward in one block | Three matrices: `3 × 768 × 2,048` | 4,718,592 |
+| Two block RMSNorm scales | `2 × 768` | 1,536 |
+| All 12 blocks | `12 × (1,572,992 + 4,718,592 + 1,536)` | 75,517,440 |
+| Final RMSNorm | `768` | 768 |
+| **Total** | Embedding + 12 blocks + final norm | **100,094,208 ≈ 100.1 million** |
+
+Here is the attention arithmetic in slower steps. A matrix with `768 × 768` has 768 rows of 768 learned numbers, so it contains `589,824` parameters. The query matrix has that shape because 12 query heads × 64 numbers per head = 768 query numbers. The key and value matrices each output only `4 × 64 = 256` numbers because nano-100m has four shared key/value heads. So each of those matrices has `768 × 256 = 196,608` parameters. The output matrix turns the joined 768 head numbers back into 768 numbers, so it has `768 × 768 = 589,824` parameters. The Q and K normalization scales add `2 × 64 = 128` learned values.
+
+```text
+Attention in one block
+= Q + K + V + output matrix + Q/K scales
+= 589,824 + 196,608 + 196,608 + 589,824 + 128
+= 1,572,992 parameters
+
+SwiGLU in one block
+= 3 matrices × (768 × 2,048 numbers)
+= 3 × 1,572,864
+= 4,718,592 parameters
+
+One whole block
+= attention + SwiGLU + two RMSNorm scales
+= 1,572,992 + 4,718,592 + (2 × 768)
+= 6,293,120 parameters
+```
+
+The `3` in the SwiGLU calculation comes from its three learned matrices: two expand the vector to the 2,048-wide hidden space, and one projects the result back to 768 numbers. The three matrices each contain `768 × 2,048` values. Put simply, the block has about **1.57M attention numbers + 4.72M feed-forward numbers + 1,536 normalization numbers = 6.29M learned numbers**. Repeating that with separate weights 12 times gives `12 × 6,293,120 = 75,517,440` block parameters.
+
+The output projection uses the same weight table as the token embedding, so that 24,576,000-number table is counted once. If input and output tables were separate, this model would have about 24.6 million more parameters. The [architecture documentation](https://github.com/khaleddeissa/nano-lm/blob/main/docs/05_transformer_block_and_model.md) has the formulas and the count script.
+
+![Parameter-count diagram showing nano-100m's shared embedding table, attention matrices, SwiGLU matrices, normalization scales, twelve repeated blocks, and the 100.1 million total](../../assets/blog/nano-lm-parameters.svg)
 
 ### Attention: choosing what to reuse
 
@@ -415,6 +523,10 @@ history.extend(answer.new_messages)
 Reuse the same `memory` and `history` objects across turns; for a new chat, clear or rebuild `history` and call `memory.reset()`. The summary is only kept in process memory, so it is not a permanent record. Treat it as a convenience for conversational continuity, not a precise transcript or a source of truth. The standalone agent still uses oldest-turn dropping unless the caller adds this compactor.
 
 The **KV cache** is short for **key-value cache**. To understand why it exists, remember that attention compares a new token's query with keys from earlier tokens, then uses their values to build context. While generating the next word, those earlier tokens have not changed, so their keys and values do not need to be calculated again. The cache keeps them ready; only the new token's key and value are added. This avoids repeating work at every decoding step.
+
+The cache is **not another attention head and not a learned part of the model**. It is temporary memory used by the attention sublayer while generating. Each Transformer block has its own saved K/V numbers. In nano-100m, GQA means each block saves four key heads and four value heads for each token position. When a new token is generated, that block's query reads its saved keys, blends its saved values, and adds the new token's K/V to the cache.
+
+![KV-cache diagram showing prompt prefill saving key and value vectors for each block, then each new token reusing the saved vectors and appending its new key and value](../../assets/blog/nano-lm-kv-cache.svg)
 
 Without a KV cache, generating a sequence of `n` tokens repeatedly processes much of the same prefix. With a cache, each earlier token's key and value are computed once and reused. In exchange, the cache occupies memory and grows with the number of tokens, layers, and key/value heads. For nano-100m at the full 2,048-token context, the documented fp16 cache is about **25 MB**. With GQA it is about one third the size of a 12-key/value-head cache. The project tests that cached token-by-token decoding gives the same logits as a full forward pass.
 

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="900" viewBox="0 0 1050 900" role="img" aria-labelledby="title desc">
+<title id="title">How the KV cache saves earlier attention calculations</title>
+<desc id="desc">During prefill, the prompt is processed and each Transformer block computes keys and values for each token position. A KV cache stores these numerical K and V values separately for every block. When generating a new token, the block computes the new token's query, key, and value; the query attends to the saved earlier keys and uses the matching saved values. The new key and value are appended to that block's cache. The cache is runtime memory, not a learned head or a word output.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#9ddfc5"/></marker></defs>
+<rect width="1050" height="900" rx="18" fill="#0e1416"/>
+<g font-family="Inter, Arial, sans-serif" fill="#e7edef">
+ <text x="525" y="42" text-anchor="middle" font-size="25" font-weight="700">KV cache: keep old K and V numbers ready</text>
+ <text x="525" y="72" text-anchor="middle" font-size="16" fill="#aabcc2">It is temporary runtime memory used by attention—not another block and not a learned parameter.</text>
+
+ <rect x="45" y="102" width="960" height="120" rx="12" fill="#121c1f" stroke="#3b5058"/>
+ <text x="75" y="140" font-size="19" font-weight="700" fill="#9ddfc5">1 · Prefill the prompt</text>
+ <text x="75" y="178" font-size="16">Mina put the glass near the edge because it was</text>
+ <text x="75" y="205" font-size="14" fill="#aabcc2">Each block computes K and V for the prompt positions while processing them.</text>
+
+ <path d="M525 222V250" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+ <rect x="45" y="260" width="960" height="145" rx="12" fill="#121c1f" stroke="#3b5058"/>
+ <text x="75" y="298" font-size="19" font-weight="700" fill="#9ddfc5">2 · Save those K and V vectors in the matching block's cache</text>
+ <rect x="75" y="320" width="430" height="58" rx="9" fill="#182a31" stroke="#8bbcff"/>
+ <text x="290" y="345" text-anchor="middle" font-size="16" font-weight="700">Block 1 cache: K₁, V₁ for old positions</text>
+ <text x="290" y="368" text-anchor="middle" font-size="13" fill="#aabcc2">one K/V pair per cached token, per KV head</text>
+ <rect x="545" y="320" width="430" height="58" rx="9" fill="#182a31" stroke="#8bbcff"/>
+ <text x="760" y="345" text-anchor="middle" font-size="16" font-weight="700">… Block 12 cache: K₁₂, V₁₂</text>
+ <text x="760" y="368" text-anchor="middle" font-size="13" fill="#aabcc2">each block has its own saved K/V numbers</text>
+
+ <path d="M525 405V433" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+ <rect x="45" y="443" width="960" height="180" rx="12" fill="#121c1f" stroke="#3b5058"/>
+ <text x="75" y="481" font-size="19" font-weight="700" fill="#9ddfc5">3 · Generate the next token using the cache</text>
+ <rect x="75" y="504" width="265" height="88" rx="10" fill="#192328" stroke="#8bbcff"/>
+ <text x="207" y="536" text-anchor="middle" font-size="16" font-weight="700">New token position</text>
+ <text x="207" y="565" text-anchor="middle" font-size="14" fill="#aabcc2">compute new Q, K, V</text>
+ <path d="M340 548H382" stroke="#9ddfc5" stroke-width="2" marker-end="url(#arrow)"/>
+ <rect x="393" y="504" width="265" height="88" rx="10" fill="#182a31" stroke="#8bbcff"/>
+ <text x="525" y="536" text-anchor="middle" font-size="16" font-weight="700">Q compares with saved K</text>
+ <text x="525" y="565" text-anchor="middle" font-size="14" fill="#aabcc2">use weights to mix saved V</text>
+ <path d="M658 548H700" stroke="#9ddfc5" stroke-width="2" marker-end="url(#arrow)"/>
+ <rect x="711" y="504" width="264" height="88" rx="10" fill="#17302e" stroke="#9ddfc5"/>
+ <text x="843" y="536" text-anchor="middle" font-size="16" font-weight="700">Append new K and V</text>
+ <text x="843" y="565" text-anchor="middle" font-size="14" fill="#aabcc2">ready for the next token</text>
+
+ <path d="M843 623V653" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+ <rect x="45" y="663" width="960" height="160" rx="12" fill="#17302e" stroke="#9ddfc5"/>
+ <text x="525" y="701" text-anchor="middle" font-size="19" font-weight="700">Why keep it?</text>
+ <text x="525" y="735" text-anchor="middle" font-size="16">Without a cache: redo K/V calculations for Mina, put, …, was at every new token.</text>
+ <text x="525" y="766" text-anchor="middle" font-size="16">With a cache: reuse old K/V; calculate only the new token's K/V in each block.</text>
+ <text x="525" y="798" text-anchor="middle" font-size="14" fill="#aabcc2">Cache contents are numbers for attention. They do not store words or produce probabilities.</text>
+ <text x="525" y="864" text-anchor="middle" font-size="14" fill="#aabcc2">For nano-100m, the full 2,048-position fp16 KV cache is about 25 MB (GQA stores 4 KV heads per block).</text>
+</g>
+</svg>

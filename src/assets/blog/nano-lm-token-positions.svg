@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="600" viewBox="0 0 1100 600" role="img" aria-labelledby="title desc">
+<title id="title">From a sentence to token positions and vectors</title>
+<desc id="desc">The example sentence is split by the tokenizer into pieces with token IDs. Each piece receives a sequence position. Each position's ID is looked up in an embedding table to produce a 768-number vector, and rotary position information is applied inside attention to show order. The displayed words are illustrative because BPE can split words.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#9ddfc5"/></marker></defs>
+<rect width="1100" height="600" rx="18" fill="#0e1416"/>
+<g font-family="Inter, Arial, sans-serif" fill="#e7edef">
+ <text x="550" y="42" text-anchor="middle" font-size="26" font-weight="700">Before the Transformer: text becomes numbered positions</text>
+ <text x="550" y="72" text-anchor="middle" font-size="16" fill="#aabcc2">The word boxes are a readable sketch. Real BPE pieces may split a word.</text>
+ <rect x="40" y="100" width="1020" height="110" rx="12" fill="#121c1f" stroke="#3b5058"/>
+ <text x="62" y="130" font-size="17" font-weight="700" fill="#9ddfc5">1 · Start with the sentence</text>
+ <text x="62" y="175" font-size="23">Mina put the glass near the edge because it was</text>
+ <path d="M550 210V240" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+ <rect x="40" y="250" width="1020" height="135" rx="12" fill="#121c1f" stroke="#3b5058"/>
+ <text x="62" y="281" font-size="17" font-weight="700" fill="#9ddfc5">2 · Tokenizer makes pieces and IDs; positions are their slot numbers</text>
+ <g text-anchor="middle" font-size="14">
+  <rect x="62" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="105" y="323">Mina</text><text x="105" y="344" fill="#aabcc2">pos 0 · ID 431</text>
+  <rect x="159" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="202" y="323">put</text><text x="202" y="344" fill="#aabcc2">pos 1 · ID 208</text>
+  <rect x="256" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="299" y="323">the</text><text x="299" y="344" fill="#aabcc2">pos 2 · ID 17</text>
+  <rect x="353" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="396" y="323">glass</text><text x="396" y="344" fill="#aabcc2">pos 3 · ID 902</text>
+  <rect x="450" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="493" y="323">near</text><text x="493" y="344" fill="#aabcc2">pos 4 · ID 119</text>
+  <rect x="547" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="590" y="323">the</text><text x="590" y="344" fill="#aabcc2">pos 5 · ID 17</text>
+  <rect x="644" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="687" y="323">edge</text><text x="687" y="344" fill="#aabcc2">pos 6 · ID 643</text>
+  <rect x="741" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="784" y="323" font-size="12">because</text><text x="784" y="344" fill="#aabcc2">pos 7 · ID 81</text>
+  <rect x="838" y="301" width="87" height="54" rx="7" fill="#192328" stroke="#8bbcff"/><text x="881" y="323">it</text><text x="881" y="344" fill="#aabcc2">pos 8 · ID 44</text>
+  <rect x="935" y="301" width="87" height="54" rx="7" fill="#17302e" stroke="#9ddfc5"/><text x="978" y="323">was</text><text x="978" y="344" fill="#aabcc2">pos 9 · ID 26</text>
+ </g>
+ <text x="550" y="374" text-anchor="middle" font-size="12" fill="#f0bf7a">IDs are made-up for the drawing; actual tokenizer IDs differ.</text>
+ <path d="M550 385V415" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+ <rect x="40" y="425" width="1020" height="135" rx="12" fill="#121c1f" stroke="#3b5058"/>
+ <text x="62" y="456" font-size="17" font-weight="700" fill="#9ddfc5">3 · Each ID looks up a vector; position information tells attention the order</text>
+ <rect x="75" y="476" width="430" height="58" rx="9" fill="#192328" stroke="#8bbcff"/>
+ <text x="290" y="501" text-anchor="middle" font-size="16">position 9 (“was”) → 768 learned numbers</text>
+ <text x="290" y="523" text-anchor="middle" font-size="14" fill="#aabcc2">e.g. [0.2, −0.4, 0.1, …] — not a word</text>
+ <path d="M520 505H575" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+ <rect x="590" y="476" width="430" height="58" rx="9" fill="#17302e" stroke="#9ddfc5"/>
+ <text x="805" y="501" text-anchor="middle" font-size="16">same vector + position signal (RoPE)</text>
+ <text x="805" y="523" text-anchor="middle" font-size="14" fill="#aabcc2">still numbers; now the model can use order</text>
+ <text x="550" y="585" text-anchor="middle" font-size="14" fill="#aabcc2">One vector remains attached to each token position as the sequence passes through every block.</text>
+</g>
+</svg>

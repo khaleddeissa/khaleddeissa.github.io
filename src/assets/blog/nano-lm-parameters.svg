@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1080" viewBox="0 0 1000 1080" role="img" aria-labelledby="title desc">
+<title id="title">Step-by-step parameter count for nano-100m</title>
+<desc id="desc">The figure calculates each attention matrix: query 768 by 768 equals 589,824; key and value each 768 by 256 equals 196,608; output 768 by 768 equals 589,824; Q and K normalization scales add 128, summing to 1,572,992 attention parameters. Three SwiGLU matrices each have 768 by 2,048 values, summing to 4,718,592. Two RMSNorm scales add 1,536. One block totals 6,293,120. Twelve blocks, the shared 24,576,000-value embedding/output table, and a final 768-value norm total 100,094,208.</desc>
+<rect width="1000" height="1080" rx="18" fill="#0e1416"/>
+<g font-family="Inter, Arial, sans-serif" fill="#e7edef">
+ <text x="500" y="43" text-anchor="middle" font-size="25" font-weight="700">Where do nano-100m's 100.1M parameters come from?</text>
+ <text x="500" y="73" text-anchor="middle" font-size="16" fill="#aabcc2">Count every learned number in each matrix, then add the totals.</text>
+
+ <rect x="55" y="100" width="890" height="84" rx="12" fill="#17302e" stroke="#9ddfc5"/>
+ <text x="80" y="135" font-size="18" font-weight="700">Shared token embedding and output table</text>
+ <text x="80" y="163" font-size="16" fill="#aabcc2">32,000 vocabulary tokens × 768 numbers each = 24,576,000</text>
+
+ <rect x="55" y="205" width="890" height="320" rx="12" fill="#182a31" stroke="#8bbcff"/>
+ <text x="80" y="240" font-size="19" font-weight="700">Attention in ONE block: count each matrix</text>
+ <text x="80" y="277" font-size="16" fill="#aabcc2">Q (queries): 768 inputs × 768 outputs</text><text x="900" y="277" text-anchor="end" font-size="16">= 589,824</text>
+ <text x="80" y="314" font-size="16" fill="#aabcc2">K (keys): 768 inputs × 256 outputs</text><text x="900" y="314" text-anchor="end" font-size="16">= 196,608</text>
+ <text x="80" y="351" font-size="16" fill="#aabcc2">V (values): 768 inputs × 256 outputs</text><text x="900" y="351" text-anchor="end" font-size="16">= 196,608</text>
+ <text x="80" y="388" font-size="16" fill="#aabcc2">Output: 768 inputs × 768 outputs</text><text x="900" y="388" text-anchor="end" font-size="16">= 589,824</text>
+ <text x="80" y="425" font-size="16" fill="#aabcc2">Q and K normalization scales: 2 × 64</text><text x="900" y="425" text-anchor="end" font-size="16">= 128</text>
+ <path d="M80 443H920" stroke="#45616d"/>
+ <text x="80" y="480" font-size="17" font-weight="700">Add them: 589,824 + 196,608 + 196,608 + 589,824 + 128</text>
+ <text x="900" y="508" text-anchor="end" font-size="18" font-weight="700" fill="#9ddfc5">= 1,572,992 attention parameters</text>
+
+ <rect x="55" y="545" width="890" height="125" rx="12" fill="#2a2520" stroke="#f0bf7a"/>
+ <text x="80" y="580" font-size="18" font-weight="700">SwiGLU feed-forward in ONE block</text>
+ <text x="80" y="615" font-size="16" fill="#d2c5b4">It has 3 matrices; each is 768 × 2,048 = 1,572,864 numbers.</text>
+ <text x="80" y="646" font-size="17" font-weight="700">3 × 1,572,864 = 4,718,592 feed-forward parameters</text>
+
+ <rect x="55" y="690" width="890" height="83" rx="12" fill="#192328" stroke="#3b5058"/>
+ <text x="80" y="725" font-size="17" font-weight="700">Two RMSNorm scales: 2 × 768 = 1,536</text>
+ <text x="80" y="753" font-size="16" fill="#aabcc2">These are learned scale numbers too, so add them to the block.</text>
+
+ <rect x="55" y="793" width="890" height="75" rx="12" fill="#17302e" stroke="#9ddfc5" stroke-width="1.5"/>
+ <text x="500" y="824" text-anchor="middle" font-size="17" font-weight="700">One block = attention + feed-forward + RMSNorm scales</text>
+ <text x="500" y="852" text-anchor="middle" font-size="19" font-weight="700" fill="#9ddfc5">1,572,992 + 4,718,592 + 1,536 = 6,293,120</text>
+
+ <text x="500" y="904" text-anchor="middle" font-size="18" font-weight="700">12 different blocks: 12 × 6,293,120 = 75,517,440</text>
+ <text x="500" y="930" text-anchor="middle" font-size="14" fill="#aabcc2">Each block has its own weights; the blocks are not a shared copy.</text>
+ <rect x="55" y="952" width="890" height="102" rx="12" fill="#17302e" stroke="#9ddfc5"/>
+ <text x="500" y="984" text-anchor="middle" font-size="16">24,576,000 embedding + 75,517,440 blocks + 768 final norm</text>
+ <text x="500" y="1021" text-anchor="middle" font-size="22" font-weight="700" fill="#9ddfc5">= 100,094,208 ≈ 100.1 million</text>
+ <text x="500" y="1070" text-anchor="middle" font-size="14" fill="#aabcc2">The output table shares the embedding weights, so count that table once.</text>
+</g>
+</svg>

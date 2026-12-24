@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1500" viewBox="0 0 1000 1500" role="img" aria-labelledby="title desc">
+<title id="title">How all attention heads help nano-lm choose the token after “was”</title>
+<desc id="desc">A five-step diagram follows the prompt Mina put the glass near the edge because it was. The full prompt goes to every attention head. The diagram follows only the query for was. Each of twelve query heads uses the same allowed token positions but creates its own weights and weighted value mixture; query heads share four key/value heads in groups of three. Each head produces 64 numbers. Twelve results are joined into a 768-number vector, passed through a feed-forward network for each position, and repeated through twelve Transformer blocks. The final vector at was is scored against the vocabulary. An illustrative softmax gives fragile probability 0.67, heavy 0.24, and wobbly 0.09, so greedy decoding chooses fragile.</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#9ddfc5"/></marker>
+  <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#8bbcff"/></marker>
+</defs>
+<rect width="1000" height="1500" rx="18" fill="#0e1416"/>
+<g font-family="Inter, Arial, sans-serif" fill="#e7edef">
+  <text x="500" y="42" text-anchor="middle" font-size="27" font-weight="700">How does the model choose the next word?</text>
+  <text x="500" y="72" text-anchor="middle" font-size="17" fill="#aabcc2">We follow one prediction: what comes after “was”?</text>
+
+  <rect x="35" y="96" width="930" height="178" rx="14" fill="#121c1f" stroke="#3b5058"/>
+  <circle cx="68" cy="130" r="19" fill="#9ddfc5"/><text x="68" y="137" text-anchor="middle" font-size="18" font-weight="700" fill="#0e1416">1</text>
+  <text x="100" y="136" font-size="20" font-weight="700">Start with the full prompt</text>
+  <text x="60" y="176" font-size="18" fill="#e7edef">Mina put the glass near the edge because it was</text>
+  <rect x="735" y="151" width="86" height="40" rx="8" fill="#17302e" stroke="#9ddfc5"/><text x="778" y="177" text-anchor="middle" font-size="17" font-weight="700">was</text>
+  <text x="60" y="218" font-size="15" fill="#aabcc2">Each word is shown as one box for simplicity; the tokenizer may split words into smaller pieces.</text>
+  <text x="60" y="245" font-size="15" fill="#9ddfc5">Every token gets a vector. We focus on “was” because it predicts the next token.</text>
+
+  <path d="M500 274V302" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="35" y="312" width="930" height="405" rx="14" fill="#121c1f" stroke="#3b5058"/>
+  <circle cx="68" cy="347" r="19" fill="#9ddfc5"/><text x="68" y="354" text-anchor="middle" font-size="18" font-weight="700" fill="#0e1416">2</text>
+  <text x="100" y="354" font-size="20" font-weight="700">All heads get the same sequence</text>
+  <text x="60" y="389" font-size="16" fill="#aabcc2">The sentence is not split between heads. Each head group processes all token positions.</text>
+  <text x="60" y="416" font-size="16" fill="#aabcc2">We zoom in on “was”: its query is compared with keys at “Mina” through “was”.</text>
+
+  <rect x="58" y="440" width="884" height="70" rx="10" fill="#192328" stroke="#8bbcff"/>
+  <text x="500" y="468" text-anchor="middle" font-size="16" font-weight="700">All 12 query heads handle “was” at the same time</text>
+  <text x="500" y="492" text-anchor="middle" font-size="14" fill="#aabcc2">Each has its own query; groups of 3 share one key/value head (GQA).</text>
+
+  <rect x="58" y="530" width="270" height="112" rx="10" fill="#182a31" stroke="#8bbcff"/>
+  <text x="193" y="558" text-anchor="middle" font-size="17" font-weight="700">Head 1 (made-up example)</text>
+  <text x="193" y="585" text-anchor="middle" font-size="14" fill="#aabcc2">glass 60% · edge 25% · rest 15%</text>
+  <text x="193" y="612" text-anchor="middle" font-size="14" fill="#9ddfc5">weighted V sum → 64 numbers</text>
+
+  <rect x="365" y="530" width="270" height="112" rx="10" fill="#182a31" stroke="#8bbcff"/>
+  <text x="500" y="558" text-anchor="middle" font-size="17" font-weight="700">Head 2 (made-up example)</text>
+  <text x="500" y="585" text-anchor="middle" font-size="14" fill="#aabcc2">because 50% · it 30% · rest 20%</text>
+  <text x="500" y="612" text-anchor="middle" font-size="14" fill="#9ddfc5">weighted V sum → 64 numbers</text>
+
+  <rect x="672" y="530" width="270" height="112" rx="10" fill="#182a31" stroke="#8bbcff"/>
+  <text x="807" y="558" text-anchor="middle" font-size="17" font-weight="700">Heads 3 … 12</text>
+  <text x="807" y="585" text-anchor="middle" font-size="14" fill="#aabcc2">same positions, different weights</text>
+  <text x="807" y="612" text-anchor="middle" font-size="14" fill="#9ddfc5">each weighted V sum → 64 numbers</text>
+
+  <text x="500" y="678" text-anchor="middle" font-size="14" fill="#f0bf7a">Every head sees the same sequence; only learned projections and weights differ.</text>
+
+  <path d="M500 717V744" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="35" y="754" width="930" height="165" rx="14" fill="#121c1f" stroke="#3b5058"/>
+  <circle cx="68" cy="790" r="19" fill="#9ddfc5"/><text x="68" y="797" text-anchor="middle" font-size="18" font-weight="700" fill="#0e1416">3</text>
+  <text x="100" y="797" font-size="20" font-weight="700">Join the heads, then refine each position</text>
+  <text x="60" y="835" font-size="16" fill="#aabcc2">For “was”: 12 × 64 numbers join and become one 768-number vector.</text>
+  <text x="60" y="865" font-size="16" fill="#aabcc2">Add the old vector (residual), then apply the same feed-forward network to each token</text>
+  <text x="60" y="891" font-size="16" fill="#aabcc2">position separately. Still numbers, not words; this step does not mix positions.</text>
+
+  <path d="M500 919V946" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="35" y="956" width="930" height="115" rx="14" fill="#121c1f" stroke="#3b5058"/>
+  <circle cx="68" cy="992" r="19" fill="#9ddfc5"/><text x="68" y="999" text-anchor="middle" font-size="18" font-weight="700" fill="#0e1416">4</text>
+  <text x="100" y="999" font-size="20" font-weight="700">Repeat the block 12 times</text>
+  <text x="60" y="1037" font-size="16" fill="#aabcc2">Each block passes updated number-vectors for all prompt positions to the next.</text>
+
+  <path d="M500 1071V1097" stroke="#9ddfc5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="35" y="1107" width="930" height="190" rx="14" fill="#121c1f" stroke="#3b5058"/>
+  <circle cx="68" cy="1143" r="19" fill="#9ddfc5"/><text x="68" y="1150" text-anchor="middle" font-size="18" font-weight="700" fill="#0e1416">5</text>
+  <text x="100" y="1150" font-size="20" font-weight="700">Turn the final “was” vector into a choice</text>
+  <text x="60" y="1186" font-size="16" fill="#aabcc2">Output scores 32,000 token IDs. A token may be a whole word or word-piece.</text>
+  <text x="60" y="1222" font-size="16" fill="#e7edef">fragile: 2  →  67%     heavy: 1  →  24%     wobbly: 0  →  9%</text>
+  <text x="60" y="1254" font-size="15" fill="#aabcc2">Softmax made scores into probabilities. Greedy decoding picks “fragile” (the highest).</text>
+  <text x="60" y="1280" font-size="15" fill="#9ddfc5">Append it: “...because it was fragile” → run again to choose the next token.</text>
+
+  <text x="500" y="1352" text-anchor="middle" font-size="15" fill="#f0bf7a">Illustration of the computation, not actual internal values from the trained checkpoint.</text>
+  <text x="500" y="1381" text-anchor="middle" font-size="14" fill="#aabcc2">During prompt prefill all positions are computed together; later decode steps process each new token.</text>
+</g>
+</svg>
